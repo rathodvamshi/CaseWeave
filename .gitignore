@@ -1,0 +1,12 @@
+.env
+__pycache__/
+*.pyc
+.venv/
+index/
+
+# Input and raw predictions may contain private information
+*.jsonl
+.pytest_cache/
+.coverage
+*.tmp
+!examples/demo.jsonl
