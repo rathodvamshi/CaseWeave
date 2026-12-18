@@ -4,7 +4,7 @@ github_repo: "https://github.com/rathodvamshi/CaseWeave"
 llm_models: ["none"]
 embedding_model: "none"
 retrieval: "TF-IDF + 2-hop Knowledge Graph + subword RRF"
-storage: ["JSON files"]
+storage: ["JSON files", "SQLite FTS5"]
 extensions_built: ["graphrag", "smarter_retrieval", "better_testing", "safety", "cost_speed"]
 avg_cost_usd_per_ticket: 0.0
 p95_latency_seconds: 0.0031
@@ -76,11 +76,10 @@ I also added extra tests in `tests/test_graph.py` and `tests/test_unseen_stress.
 
 ## 7. Limitations and next steps
 
-My system has three main limitations:
+My system still has two main limitations:
 - No neural embeddings: if a ticket uses new words with zero character or synonym overlap, TF-IDF and character trigrams can miss it.
-- Uncalibrated confidence: `confidence` in `assistant.py` is a heuristic evidence score, not calibrated on held-out data.
-- In-memory index: `index/sources.json` loads fully into memory, which will slow down if history grows very large.
+- Held-out calibration data: while logistic confidence calibration (`calibrate_confidence()` in `calibration.py`) and SQLite FTS5 storage (`save_sqlite()` in `search.py`) are now implemented, the calibration weights have not yet been fitted on a large held-out ticket set.
 
 Assumptions: I assumed `view()` is called by a trusted caller passing verified `role` and `user` values, and that `practice_tickets.json` is never indexed.
 
-With one more week, I would add a small local embedding model (`bge-small-en`) into RRF, move the index to SQLite FTS5 for 10,000+ tickets, and calibrate confidence on a held-out split.
+With one more week, I would add a small local embedding model (`bge-small-en`) into RRF and fit the logistic calibration parameters on held-out production tickets.
