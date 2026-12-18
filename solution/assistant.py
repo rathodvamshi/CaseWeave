@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from time import perf_counter_ns
 
+from .calibration import calibrate_confidence
 from .language import MODULES, classify, codes, message, words
 from .search import Hit, Search
 from .decisions import (GAP, TECH, clarity, conflict, missing_evidence, out_of_scope,
@@ -108,9 +109,7 @@ def resolve(ticket: dict, search: Search) -> dict:
         citations.append(citation(best))
         runner_up = max((h.score for h in ranked if h is not best), default=0)
         margin = max(0.0, best.score - runner_up)
-        confidence = min(0.98, best.score * 0.85 + min(0.15, margin))
-        if not clear:
-            confidence *= 0.4
+        confidence = calibrate_confidence(best.score, margin, clear, best.exact, preflight.verified)
         if tech:
             private = private_fix(best, clear)
             solution = public_escalation()

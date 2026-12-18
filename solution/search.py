@@ -12,6 +12,7 @@ from pathlib import Path
 from .files import output_file
 from .graph import KnowledgeGraph
 from .language import MODULES, classify, clean, codes, message, words
+from .store import save_sqlite
 
 DEFAULT_HISTORY = Path("data/tickets/past_tickets.json")
 DEFAULT_INDEX = Path("index/sources.json")
@@ -95,6 +96,8 @@ def build_index(history: Path, target: Path = DEFAULT_INDEX) -> list[Source]:
         raise ValueError("Index and history must be separate files.")
     with output_file(target) as stream:
         json.dump([asdict(d) for d in docs], stream, ensure_ascii=False, sort_keys=True)
+    engine = Search(docs)
+    save_sqlite(docs, engine.graph, target.with_suffix(".db"))
     return docs
 
 
