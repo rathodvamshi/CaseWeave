@@ -1,25 +1,58 @@
-# CaseWeave
+# CaseWeave — AI ERP Support Ticket Assistant
 
-A fast, offline **AI Support Ticket Assistant** for ERP systems, built using only the Python standard library (`$0` API cost, `~3 ms` p95 latency).
+> **Python 3.10+ (Stdlib Only)** · **`$0` Cost / Ticket** · **`~3.1 ms` p95 Latency** · **31/31 Automated Tests Passing**
 
-CaseWeave analyzes incoming support tickets, classifies the ERP module, flags unclear or out-of-scope requests, retrieves grounded solutions from past tickets and module notes, and enforces strict code-level access control on developer-only fixes.
+CaseWeave is a deterministic, offline-capable ERP support ticket assistant. It classifies incoming tickets, flags unclear or out-of-scope requests, retrieves grounded solutions using a hybrid **TF-IDF + 2-Hop Knowledge Graph + Subword RRF** pipeline, and enforces strict code-level access control on developer-only repairs.
 
-[Assignment](ASSIGNMENT.md) · [Data & Schema](data/README.md) · [CLI Contract](docs/BUILD.md) · [Validation](validation/VALIDATION.md) · [Submission Report](submission/report.md)
+[Assignment](ASSIGNMENT.md) · [Submission Report](submission/report.md) · [Metrics](submission/metrics.json) · [Data & Schema](data/README.md) · [CLI Contract](docs/BUILD.md) · [Validation](validation/VALIDATION.md)
 
 ---
 
-## Key Capabilities
+## Evaluation Results (`practice_tickets.json`)
 
-- **Hybrid Retrieval + Knowledge Graph (`solution/search.py`, `solution/graph.py`)**: Combines IDF-weighted unigrams/bigrams, trigram typo correction, exact error-code matching, 2-hop concept propagation (`KnowledgeGraph`), and Reciprocal Rank Fusion (RRF) with subword similarity.
-- **Pre-Flight Relation Checks (`solution/graph.py`)**: Verifies module consensus (recovering missing portal modules) and checks visibility boundaries before emitting a response.
-- **Honest Uncertainty & Scope Routing (`solution/decisions.py`)**: Separates out-of-scope requests (training, licensing, custom features, hardware/VPN) and flags unclear or conflicting tickets with structured rewrite suggestions.
-- **Strict Role-Based Access Control (`solution/assistant.py`)**: Strips prompt-injection attempts and enforces allow-listed `view()` filtering so only the **assigned developer** ever sees `technical_solution`.
+| Metric | Result | Target / Notes |
+|---|---|---|
+| `solvability_accuracy` | **1.0000** | Correctly separates ERP support from out-of-scope requests |
+| `clarity_f1` | **1.0000** | Flags incomplete, vague, or conflicting tickets |
+| `technical_routing_f1` | **1.0000** | Routes developer repairs while keeping support fixes direct |
+| `citation_hit_rate` | **1.0000** | Grounded strictly in indexed past tickets & module notes |
+| `avg_cost_usd_per_ticket` | **$0.00** | Zero remote LLM or embedding API calls |
+| `p95_latency_seconds` | **0.0031 s** | ~3.1 ms per ticket (target: `<= 15.0 s`) |
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+  A[New Ticket] --> B["Clean & Classify (language.py)"]
+  B --> C["Scope Check (decisions.py)"]
+  C --> D["Hybrid Search & RRF (search.py + graph.py)"]
+  D --> E["Pre-Flight Relation Check (graph.py)"]
+  E --> F["Decision & Confidence (assistant.py)"]
+  F --> G["Allow-Listed Role View (view)"]
+```
+
+---
+
+## Requirements Coverage (R1–R8)
+
+| Requirement | Implementation |
+|---|---|
+| **R1 — AI Solvability** | `out_of_scope()` & `doc.handoff` route training, licensing, hardware/VPN, and custom feature requests to human review |
+| **R2 — Clarity & Gaps** | `missing_evidence()` & `conflict()` detect vague text, missing records, and mixed signals, generating structured `suggested_rewrite` |
+| **R3 — Grounded Retrieval** | Indexes `past_tickets.json` and `data/modules/*.txt` with English/Hinglish normalization, error-code lookup, 2-hop `KnowledgeGraph`, and subword RRF |
+| **R4 — Technical Routing** | Combines `TECH` failure patterns with `Source.restricted` fail-closed detection |
+| **R5 — Private Fixes** | Strips prompt-injection `NOISE` and enforces allow-listed `view()` so only the **assigned developer** sees `technical_solution` |
+| **R6 — Module Classification** | Combines error-code prefixes, domain vocabulary priors, and `KnowledgeGraph` consensus recovery |
+| **R7 — Honest Uncertainty** | Evidence-based `confidence` score; refuses to invent patches for unseen failures |
+| **R8 — Cost & Latency** | Records per-ticket `latency_ms` and `$0.0` cost in `telemetry` |
 
 ---
 
 ## Quick Start
 
-Requires **Python 3.10+** (no external packages, downloads, or API keys needed). Run from the repository root:
+Requires **Python 3.10+** (no external packages, downloads, or API keys). Run from the repository root:
 
 ```sh
 python --version
@@ -36,43 +69,35 @@ python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --ro
 python -m solution view --predictions predictions.jsonl --ticket-id T-90001 --role developer --user dev_17 --assigned-to dev_17
 ```
 
-Only the final command (`dev_17` assigned to `dev_17`) receives `technical_solution`. See [examples/demo.jsonl](examples/demo.jsonl) for additional demo tickets.
+Only the final command (`dev_17` assigned to `dev_17`) receives `technical_solution`.
 
 ---
 
-## Run a Batch
-
-Provide one [ticket object](data/schema/ticket_input.schema.json) per UTF-8 line:
+## Batch, Test & Validate
 
 ```sh
+# Run a batch from practice inputs
 python -m solution.sample_input
 python -m solution predict --input my_tickets.jsonl --output predictions.jsonl
-python -m solution view --predictions predictions.jsonl --ticket-id T-20001 --role support
-```
 
-> **Note:** Re-run `index` whenever `data/tickets/past_tickets.json` or `data/modules/*.txt` changes. Never index `practice_tickets.json`.
-
----
-
-## Test, Evaluate & Validate
-
-```sh
+# Run all 31 unit, graph, pipeline, and adversarial tests
 python -m unittest discover -s tests -v
+
+# Generate metrics and validate submission
 python -m solution evaluate --gold data/tickets/practice_tickets.json --out submission/metrics.json
 python validation/validate_submission.py --submission submission/ --predictions predictions.jsonl
 ```
 
-- Set `CANDIDATE_NAME` in the shell (see [.env.example](.env.example)) before running `evaluate` to stamp your name in `submission/metrics.json`.
-- `evaluate` reports the 5 assignment metrics and nearest-rank 95th-percentile per-ticket latency with the local index loaded.
+> **Note:** Set `CANDIDATE_NAME` in the shell (see [.env.example](.env.example)) before running `evaluate`. Re-run `index` if you update `past_tickets.json` or `data/modules/*.txt`. Never index `practice_tickets.json`.
 
 ---
 
 ## Repository Structure
 
 ```text
-solution/               Core assistant, retrieval, knowledge graph, and CLI
-tests/                  Unit, pipeline, graph, and adversarial stress tests
-data/                   Module notes, past tickets KB, practice set, and schemas
+solution/               Core assistant, retrieval, knowledge graph, pre-flight checks, CLI
+tests/                  31 tests: unit, pipeline, knowledge graph, and adversarial stress tests
+data/                   Module notes, past tickets KB, practice tickets, and JSON schemas
 submission/             Final report.md and metrics.json
 validation/             Submission format and schema validator
 ```
@@ -81,4 +106,4 @@ validation/             Submission format and schema validator
 
 ## Handling Private Data
 
-Keep raw `predictions.jsonl`, `index/`, and incoming client tickets private (already excluded via `.gitignore`). Always display only the output of `view` to end users; in production, obtain verified viewer roles and assignments from a trusted authentication service.
+Keep raw `predictions.jsonl`, `index/`, and incoming client tickets private (excluded via `.gitignore`). Always display only the output of `view` to end users; in production, obtain verified viewer roles and assignments from a trusted authentication service.
